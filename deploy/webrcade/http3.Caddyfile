@@ -1,0 +1,21 @@
+{
+	admin off
+	auto_https off
+	servers {
+		protocols h3
+		0rtt off
+	}
+}
+
+https:// {
+	tls /usr/local/apache2/conf/ssl/server.crt /usr/local/apache2/conf/ssl/server.key
+
+	reverse_proxy https://127.0.0.1:443 {
+		header_up Host {http.request.hostport}
+		transport http {
+			# This fixed loopback endpoint shares the mounted certificate,
+			# whose DNS names are deployment-specific.
+			tls_insecure_skip_verify
+		}
+	}
+}

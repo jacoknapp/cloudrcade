@@ -9,6 +9,7 @@ upstream project's trademarks. Original notices are retained in source files.
 | --- | --- |
 | webRcade frontend and app wrappers | [Apache-2.0](LICENSE), [upstream](https://github.com/webrcade/webrcade); pinned release runtime digest is in `Dockerfile`. |
 | CloudRcade standalone deployment/browser additions | Apache-2.0; changes are listed in `NOTICE` and tracked in this fork. |
+| Caddy HTTP/3 listener | [Apache-2.0](LICENSE), [Caddy 2.11.9 source](https://github.com/caddyserver/caddy/tree/v2.11.9). The unmodified binary comes from the pinned official image in `Dockerfile`. |
 | Azahar libretro core | [GPL-2.0-or-later](LICENSES/Azahar-GPL-2.0.txt), [EmulatorJS fork](https://github.com/EmulatorJS/azahar/tree/62cfcfb5e488f158f5f7ba83b725bb0ddd04da44); patches and build script are in `deploy/webrcade/retro-azahar`. |
 | PPSSPP PSP core | [GPL-2.0-or-later](LICENSES/PPSSPP-GPL-2.0.txt), [EmulatorJS fork](https://github.com/EmulatorJS/ppsspp/tree/fa917ebd212e083912d742c830eecb242b6a98ae); pinned build and adapter are in `deploy/webrcade/retro-ppsspp`. FFmpeg and bundled dependencies retain their own notices in corresponding source. |
 | RetroArch 3DS/PSP runtime | [GPL-3.0-or-later](LICENSES/RetroArch-GPL-3.0.txt), [EmulatorJS fork](https://github.com/EmulatorJS/RetroArch/tree/1eb5edf2b3becf0a7b29520a34545628db0c5416); modified corresponding source is included with the image. |

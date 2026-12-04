@@ -31,6 +31,11 @@ try:
 except ValueError:
     raise SystemExit('WEBRCADE_SCAN_INTERVAL_SECONDS must be a positive integer')
 
+http3_port = os.getenv('WEBRCADE_HTTP3_ADVERTISE_PORT')
+if http3_port and (not http3_port.isascii() or not http3_port.isdecimal()
+                   or len(http3_port) > 5 or not 1 <= int(http3_port) <= 65535):
+    raise SystemExit('WEBRCADE_HTTP3_ADVERTISE_PORT must be a port from 1 to 65535')
+
 state = Path(os.getenv('WEBRCADE_STATE_PATH', '/data'))
 (state / 'feeds').mkdir(parents=True, exist_ok=True)
 (state / 'derived').mkdir(parents=True, exist_ok=True)
@@ -71,14 +76,19 @@ try:
     # its error log becomes /error.log instead of the container's stderr stream.
     subprocess.run(['/usr/local/bin/setup-https.sh'], check=True,
                    env={**os.environ, 'APACHE_LOG_DIR': os.getenv('APACHE_LOG_DIR') or '/var/log/apache2'})
+    if http3_port:
+        Path('/etc/apache2/conf-enabled/http3-advertise.conf').write_text(
+            f"""Header always set Alt-Svc 'h3=":{int(http3_port)}"; ma=86400' "expr=%{{HTTPS}} == 'on'"\n"""
+        )
     cors = spawn(['miniflare', '/var/www/cors.js'])
     php = spawn(['php-fpm', '--nodaemonize', '--force-stderr'])
     apache = spawn(['apache2-foreground'])
+    http3 = spawn(['caddy', 'run', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile'])
     if enabled:
         worker = threading.Thread(target=scans, name='feed-builder')
         worker.start()
     while not stop.wait(0.5):
-        for child in (cors, php, apache):
+        for child in (cors, php, apache, http3):
             code = child.poll()
             if code is not None:
                 print(f'Web process exited ({code}); restarting the app is required.', flush=True)

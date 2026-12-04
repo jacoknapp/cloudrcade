@@ -38,7 +38,9 @@ docker compose up -d
 docker compose logs --tail=100 webrcade
 ```
 
-The repository's service is named `webrcade`; this command uses that service, not the image name. The default port binding is `127.0.0.1:8443` to container port 443. Configure your HTTPS gateway to reach that listener, or adjust the bind address and gateway network arrangement. A gateway in a separate container cannot reach the host listener through its own `127.0.0.1`.
+The `webrcade` service maps host port `127.0.0.1:8443` to container port 443 over TCP and UDP. Direct HTTPS clients can use HTTP/3 over UDP or fall back to HTTP/2 or HTTP/1.1 over TCP. A gateway in a separate container needs a route to CloudRcade through a shared network or a suitable host address.
+
+For a custom deployment that publishes the container directly, map the same external port for TCP and UDP and set `WEBRCADE_HTTP3_ADVERTISE_PORT` to that external port. For a gateway-managed deployment, advertise HTTP/3 at the gateway and restrict access to the origin listeners to trusted callers.
 
 The base runtime provides a generated TLS certificate in the config mount's `tls` directory. Configure appropriate backend certificate trust at your gateway, or supply your own certificate files following your gateway's deployment requirements. Use your intended authentication/access policy before exposing private ROMs or runtime keys. This repository does not create a public DNS record, trusted public certificate or identity-provider application for you.
 

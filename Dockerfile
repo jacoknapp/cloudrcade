@@ -15,6 +15,7 @@ RUN WEBRCADE_SOURCE_ROOT=/source WEBRCADE_PLAYER_OUTPUT=/out-player.js python3 p
  && WEBRCADE_SOURCE_ROOT=/source WEBRCADE_EXTRA_APPS=/extra WEBRCADE_TOUCH_ROOT=/out-pages python3 prepare-touch.py
 
 FROM php:8.3.35-fpm-bookworm AS php-fpm
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddy
 
 FROM php:8.3.35-apache-bookworm AS web
 # Official 8.3.36 images are not yet published; build the verified PHP release
@@ -66,6 +67,8 @@ LABEL com.centurylinklabs.watchtower.enable="false"
 COPY LICENSE LICENSE-third-party NOTICE THIRD_PARTY.md /var/www/html/licenses/
 COPY LICENSES/ /var/www/html/licenses/texts/
 COPY deploy/webrcade/rom-library.conf /etc/apache2/conf-enabled/rom-library.conf
+COPY --from=caddy /usr/bin/caddy /usr/local/bin/caddy
+COPY deploy/webrcade/http3.Caddyfile /etc/caddy/Caddyfile
 COPY deploy/webrcade/environment.py deploy/webrcade/refresh-feed.py deploy/webrcade/service.py deploy/webrcade/mount_layout.py deploy/webrcade/metadata_lookup.py /usr/local/share/cloudrcade/
 ENV WEBRCADE_APP_NAME=cloudЯcade WEBRCADE_STORAGE_PREFIX=cloudrcade \
     NEXTCLOUD_SAVE_FOLDER=CloudRcade WEBRCADE_ENABLE_3DS=true \
@@ -73,7 +76,7 @@ ENV WEBRCADE_APP_NAME=cloudЯcade WEBRCADE_STORAGE_PREFIX=cloudrcade \
     WEBRCADE_SCAN_ENABLED=true WEBRCADE_SCAN_INTERVAL_SECONDS=21600
 CMD ["python3", "/usr/local/share/cloudrcade/service.py"]
 STOPSIGNAL SIGTERM
-EXPOSE 80 443
+EXPOSE 80 443/tcp 443/udp
 
 # Compatibility target for existing build commands. Both targets include GameCube.
 FROM web AS web-gamecube

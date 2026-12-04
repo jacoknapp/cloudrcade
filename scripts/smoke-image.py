@@ -2,8 +2,9 @@
 """Verify one-container HTTP, mounted BIOS, scheduled scans and safe shutdown.
 
 Uses synthetic ROM/disc/key fixtures only, never accounts or operator files.
-Usage: python3 scripts/smoke-image.py cloudrcade:test [linux/amd64|linux/arm64] [--gamecube]
+Usage: python3 scripts/smoke-image.py cloudrcade:test [linux/amd64|linux/arm64] [--gamecube] [--http3]
 """
+import argparse
 import hashlib
 from html.parser import HTMLParser
 import json
@@ -20,11 +21,14 @@ import urllib.error
 import urllib.request
 import uuid
 
-image = sys.argv[1]
-platform = sys.argv[2] if len(sys.argv) > 2 else None
-gamecube = '--gamecube' in sys.argv[3:]
-if platform not in (None, 'linux/amd64', 'linux/arm64'):
-    raise SystemExit('Supported smoke-test platforms: linux/amd64, linux/arm64')
+parser = argparse.ArgumentParser(description='Verify the integrated CloudRcade image')
+parser.add_argument('image')
+parser.add_argument('platform', nargs='?', choices=('linux/amd64', 'linux/arm64'))
+parser.add_argument('--gamecube', action='store_true')
+parser.add_argument('--http3', action='store_true')
+options = parser.parse_args()
+image, platform = options.image, options.platform
+gamecube, http3 = options.gamecube, options.http3
 name = 'cloudrcade-smoke-' + uuid.uuid4().hex[:10]
 tls = ssl._create_unverified_context()
 
@@ -94,10 +98,21 @@ with tempfile.TemporaryDirectory(prefix='cloudrcade-smoke-') as temp:
     synthetic_keys = 'slot0x18KeyX=' + '00' * 16 + '\n'
     (bios / 'aes_keys.txt').write_text(synthetic_keys)
     (roms / '3DS/bios/aes_keys.txt').write_text(synthetic_keys)
+    http3_args = []
+    if http3:
+        cert = config_root / 'tls/server.crt'
+        cert.parent.mkdir()
+        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+                        '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost',
+                        '-days', '1', '-keyout', str(cert.with_suffix('.key')), '-out', str(cert)],
+                       check=True, capture_output=True)
+        http3_args = ['-p', '127.0.0.1::443/udp', '-e', 'WEBRCADE_HTTP3_ADVERTISE_PORT=443',
+                      '-e', 'WEBRCADE_PUBLIC_URL=https://arcade.example']
     mounts = []
     for source, target, readonly in [(roms, '/roms', True), (config_root, '/config', False)]:
         mounts += ['--mount', f'type=bind,src={source},dst={target}' + (',readonly' if readonly else '')]
     args = ['run', *(['--platform', platform] if platform else []), '-d', '--name', name, '-p', '127.0.0.1::443',
+            *http3_args,
             '-e', 'WEBRCADE_APP_NAME=Release Test Arcade', '-e', 'WEBRCADE_FEED_TITLE=Release Test Arcade',
             '-e', 'WEBRCADE_STORAGE_PREFIX=release_test', '-e', 'WEBRCADE_SCAN_INTERVAL_SECONDS=2',
             '-e', 'WEBRCADE_REQUIRED_ROM_DIR=nes/roms', '-e', 'WEBRCADE_ENABLE_3DS=true',
@@ -156,6 +171,11 @@ with tempfile.TemporaryDirectory(prefix='cloudrcade-smoke-') as temp:
 
         # Check requests over negotiated HTTP/2, not merely an advertised ALPN.
         subprocess.run(['node', 'tests/check_webrcade_http2.cjs', origin], check=True)
+        if http3:
+            with get('/play/') as response:
+                assert response.headers['Alt-Svc'] == 'h3=":443"; ma=86400'
+            udp_port = info['NetworkSettings']['Ports']['443/udp'][0]['HostPort']
+            subprocess.run([sys.executable, 'tests/check_webrcade_http3.py', udp_port, str(cert)], check=True)
         assert config['appName'] == 'Release Test Arcade' and config['storagePrefix'] == 'release_test'
         assert not config['enabled'] and not config['autoRedirect']
         assert config['gamecubeUrl'] == ('/experimental/gamecube/' if gamecube else '')

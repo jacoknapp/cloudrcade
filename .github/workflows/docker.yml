@@ -180,8 +180,12 @@ jobs:
             type=gha,scope=web-release
             type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web-amd64
+      - name: Set up the HTTP/3 test client
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cloudrcade-smoke"
+          "$RUNNER_TEMP/cloudrcade-smoke/bin/python" -m pip install aioquic==1.9.2
       - name: Verify AMD64 app and scheduled feed builder
-        run: python3 scripts/smoke-image.py cloudrcade:test linux/amd64 --gamecube
+        run: '"$RUNNER_TEMP/cloudrcade-smoke/bin/python" scripts/smoke-image.py cloudrcade:test linux/amd64 --gamecube --http3'
       - name: Build ARM64 app image
         if: "!startsWith(github.ref, 'refs/heads/beta/')"
         uses: docker/build-push-action@v6
@@ -199,7 +203,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=web-arm64
       - name: Verify ARM64 app and scheduled feed builder under QEMU
         if: "!startsWith(github.ref, 'refs/heads/beta/')"
-        run: python3 scripts/smoke-image.py cloudrcade:test-arm64 linux/arm64 --gamecube
+        run: '"$RUNNER_TEMP/cloudrcade-smoke/bin/python" scripts/smoke-image.py cloudrcade:test-arm64 linux/arm64 --gamecube --http3'
       - name: Publish verified app images
         if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v6

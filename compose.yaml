@@ -3,8 +3,11 @@ services:
   webrcade:
     image: ${WEBRCADE_IMAGE:-ghcr.io/jacoknapp/cloudrcade:latest}
     env_file: ${WEBRCADE_ENV_FILE:-.env}
+    environment:
+      WEBRCADE_HTTP3_ADVERTISE_PORT: ${WEBRCADE_HTTPS_PORT:-8443}
     ports:
       - "${WEBRCADE_BIND_ADDRESS:-127.0.0.1}:${WEBRCADE_HTTPS_PORT:-8443}:443"
+      - "${WEBRCADE_BIND_ADDRESS:-127.0.0.1}:${WEBRCADE_HTTPS_PORT:-8443}:443/udp"
     volumes:
       - type: bind
         source: ${WEBRCADE_HOST_PATH:-./config}

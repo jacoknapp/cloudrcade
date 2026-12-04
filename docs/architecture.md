@@ -47,12 +47,14 @@ docker buildx build --platform linux/amd64,linux/arm64 --target web \
 ```
 
 Prepare all core packages as above before this command. CI loads and tests each
-enabled architecture separately, including actual CHD conversion
+enabled architecture separately, including TLS HTTP/2, HTTP/3 over QUIC, actual CHD conversion
 and scheduled scanning, before pushing the combined image. For a local ARM64
 test, build with `--platform linux/arm64 --load -t cloudrcade:test-arm64` and run
 `python3 scripts/smoke-image.py cloudrcade:test-arm64 linux/arm64 --gamecube`. Emulation is
 required to run that test on an AMD64 host. These checks verify the server
 runtime; physical ARM hardware and game performance require device testing.
+To include QUIC in a local smoke test, install `aioquic==1.9.2` in the Python
+environment running the test and append `--http3`.
 
 Core changes require Docker, Git, Python 3.12+, Node.js 22+, npm, rsync and ample build space;
 the Emscripten and Node images are selected by the core build script. First-time
@@ -89,7 +91,13 @@ environment variables.
 
 The main image includes Python, chdman and the feed builder. `service.py` supervises Apache, PHP-FPM, the CORS helper and the scheduled scanner. Scanner failures retain the last complete feed and retry; a web-process failure exits so Docker can restart the app. Scan enablement and interval are runtime environment variables.
 
-The HTTP runtime uses Apache event MPM with HTTP/2 over TLS and PHP 8.3-FPM on Debian Bookworm, with Python/chdman for the integrated scanner. PHP uses a container-local FastCGI listener on `127.0.0.1:9000`; it inherits runtime environment variables and keeps PHP sessions and API request guards. Static assets and ROM ranges can share an HTTP/2 connection with PHP API requests. HTTP/1.1 remains available for existing reverse proxies. The image copies tested frontend/core assets from the pinned upstream image.
+Apache event MPM serves HTTP/1.1 and HTTP/2 over TLS on TCP 443. Caddy serves
+HTTP/3 on UDP 443 using the same certificate and proxies to Apache over
+container loopback. Both listeners use the same PHP 8.3-FPM workers, static
+assets and ROM range handlers. PHP runs over container-local FastCGI at
+`127.0.0.1:9000` and inherits the runtime environment. The Debian Bookworm
+image includes Python and chdman for scanning and copies tested frontend and
+core assets from the pinned upstream image.
 
 Compose supplies two mounts: writable `/config` for state, TLS and optional metadata credentials, and read-only `/roms` for games, managed files and BIOS/keys. Startup maps those mounts to the server paths used by existing overlays. Feeds are served through an Apache alias from `/config/data/feeds`; converted discs live under `/config/data/derived`. No nested feed mount or writable directory inside the operator ROM share is required.
 
