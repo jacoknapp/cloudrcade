@@ -13,6 +13,7 @@ import { PerfReadout, perfEnabled } from './perf';
 import { mergeShaderCaches, graphicsTag } from './shadercache';
 import { diagScene, installDiag } from './diag';
 import { ShaderFailureTracker, quietCloudManager } from './shaderfailures';
+import { openAzaharState } from './state-import';
 
 // Azahar is built against the EmulatorJS RetroArch port, which runs its own
 // main loop and exposes a different set of exports than the webЯcade RetroArch
@@ -28,6 +29,8 @@ const SHADER_CACHE_DIR = HOME + '/retroarch/userdata/shadercache';
 const SHADER_CACHE_NAME = 'programs.bin';
 const SHADER_CACHE_PATH = SHADER_CACHE_DIR + '/' + SHADER_CACHE_NAME;
 const STATE_PATH = HOME + '/retroarch/userdata/states/game.state';
+const IMPORT_STATE_PATH = HOME + '/retroarch/userdata/states/import.cst';
+const AZAHAR_STATE_REVISION = '@AZAHAR_STATE_REVISION@';
 // Azahar keeps its emulated SD card and NAND below this directory
 const USER_DIR = SAVES_DIR + '/Azahar';
 const SAVE_ROOTS = ['sdmc', 'nand', 'shaders'];
@@ -260,21 +263,36 @@ export class Emulator extends RetroAppWrapper {
     };
     // RetroArch reads the file and hands it to the core during a later frame, so
     // the outcome is only known afterwards: wait for it, retry while the game is busy.
-    const requestLoad = (tries) => {
-      module.wrcStateResult = null;
-      loadState(STATE_PATH, 0);
-      const started = Date.now();
-      const timer = setInterval(() => {
-        const result = module.wrcStateResult;
-        if (result === null && Date.now() - started < 5000) return;
-        clearInterval(timer);
-        if (result !== 2 || tries <= 0) this.releaseStateFile();
-        if (result === 2 && tries > 0) requestLoad(tries - 1);
-        else if (result === 2) this.showMessage('The game is busy. Load the save state again in a few seconds.');
-        else if (result === 0) this.showMessage('This save state was made by another version and cannot be loaded.');
-      }, 100);
+    this.requestCoreStateLoad = async (path) => {
+      if (this.loadingCoreState) throw new Error('A state load is already in progress.');
+      this.loadingCoreState = true;
+      try {
+        for (let tries = 0; tries < 9; tries++) {
+          module.wrcStateResult = null;
+          loadState(path, 0);
+          const result = await new Promise(resolve => {
+            const started = Date.now();
+            const timer = setInterval(() => {
+              if (module.wrcStateResult === null && Date.now() - started < 5000) return;
+              clearInterval(timer);
+              resolve(module.wrcStateResult);
+            }, 100);
+          });
+          if (result === 1) return;
+          if (result === 0) throw new Error('Azahar rejected the state. Check the title, revision and platform.');
+          if (result !== 2) throw new Error('Azahar did not finish loading the state.');
+        }
+        throw new Error('The game is busy. Load the save state again in a few seconds.');
+      } finally {
+        this.loadingCoreState = false;
+      }
     };
-    module._cmd_load_state = () => requestLoad(8);
+    module._cmd_load_state = () => {
+      if (this.loadingCoreState) return;
+      this.requestCoreStateLoad(STATE_PATH)
+        .catch(error => this.showMessage(error.message))
+        .finally(() => this.releaseStateFile(module));
+    };
     // RetroArch schedules its own frames; the wrapper's display loop only polls input.
     this.updateFrameTiming = () => {
       const context = module.RWA && module.RWA.context;
@@ -303,6 +321,25 @@ export class Emulator extends RetroAppWrapper {
         this.updateFrameTiming();
       }
     };
+  }
+
+  async importAzaharState(file) {
+    const module = window.Module;
+    if (!module || !this.paused || !this.started || this.loadingCoreState) {
+      throw new Error('Pause the running game before importing a state.');
+    }
+    const state = await openAzaharState(file, AZAHAR_STATE_REVISION);
+    if (window.Module !== module || !this.paused || !this.started || this.loadingCoreState) {
+      throw new Error('The running game changed while opening the state.');
+    }
+    module.FS.writeFile(IMPORT_STATE_PATH, state, { canOwn: true });
+    try {
+      module._toggleMainLoop(1);
+      await this.requestCoreStateLoad(IMPORT_STATE_PATH);
+    } finally {
+      if (this.paused) module._toggleMainLoop(0);
+      try { module.FS.unlink(IMPORT_STATE_PATH); } catch (e) { /* already removed */ }
+    }
   }
 
   // The core declines to save while the game is loading. Let the game run on
@@ -479,8 +516,8 @@ export class Emulator extends RetroAppWrapper {
 
   // The state file is only a hand-over between the core and the wrapper; left
   // in the in-memory file system it would hold tens of megabytes for nothing.
-  releaseStateFile() {
-    try { window.Module.FS.unlink(STATE_PATH); } catch (e) { /* already gone */ }
+  releaseStateFile(module = window.Module) {
+    try { module.FS.unlink(STATE_PATH); } catch (e) { /* already gone */ }
   }
 
   // A note of what was in progress, kept across a page crash. The performance

@@ -18,3 +18,16 @@
   width: 100vw;
   height: 100vh;
 }
+
+.azahar-state-import-error {
+  position: fixed;
+  inset: auto 1rem max(1rem, env(safe-area-inset-bottom));
+  z-index: 2147483000;
+  width: fit-content;
+  max-width: calc(100% - 2rem);
+  margin: auto;
+  padding: .75rem 1rem;
+  border-radius: .4rem;
+  background: #222;
+  color: #fff;
+}

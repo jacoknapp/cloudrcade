@@ -299,6 +299,13 @@ Moon state-creation failure is covered by the v18 ownership/memory fixes and the
 real-core shader-failure test's compressed-state creation and reload checks.
 Regular in-game saves and their local ZIP persistence are checked separately.
 
+The pause menu's **Load Azahar State** action opens a local `.cst` for the
+running title. The file must match CloudRcade's pinned Azahar revision and the
+browser core's archive layout. The deployed WASM core expects a 32-bit Boost
+archive. Desktop Azahar 2127.1 writes a 64-bit Boost archive and uses a different
+revision, so those machine snapshots require a format conversion before they
+can be imported. The action leaves the existing cloud slots alone.
+
 For a repeatable measurement using fresh browser contexts:
 
 ```sh

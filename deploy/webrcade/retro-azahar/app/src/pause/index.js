@@ -22,7 +22,9 @@ export class EmulatorPauseScreen extends Component {
     this.state = {
       mode: this.ModeEnum.PAUSE,
       cloudEnabled: false,
-      loaded: false
+      loaded: false,
+      importingState: false,
+      stateImportError: '',
     };
   }
 
@@ -32,9 +34,11 @@ export class EmulatorPauseScreen extends Component {
     STATE: 'state',
   };
 
-  ADDITIONAL_BUTTON_REFS = [React.createRef(), React.createRef()];
+  ADDITIONAL_BUTTON_REFS = [React.createRef(), React.createRef(), React.createRef()];
+  stateFileInput = React.createRef();
 
   componentDidMount() {
+    this.mounted = true;
     const { loaded } = this.state;
     const { emulator } = this.props;
 
@@ -50,6 +54,23 @@ export class EmulatorPauseScreen extends Component {
         })
     }
   }
+
+  componentWillUnmount() {
+    this.mounted = false;
+  }
+
+  importState = async (event) => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file || this.state.importingState) return;
+    this.setState({ importingState: true, stateImportError: '' });
+    try {
+      await this.props.emulator.importAzaharState(file);
+      if (this.mounted) this.props.closeCallback();
+    } catch (error) {
+      if (this.mounted) this.setState({ importingState: false, stateImportError: error.message });
+    }
+  };
 
   render() {
     const { ADDITIONAL_BUTTON_REFS, ModeEnum } = this;
@@ -89,19 +110,37 @@ export class EmulatorPauseScreen extends Component {
         />
       );
     }
+    additionalButtons.push(
+      <PauseScreenButton
+        imgSrc={SaveWhiteImage}
+        buttonRef={ADDITIONAL_BUTTON_REFS[2]}
+        label={this.state.importingState ? 'Loading state…' : 'Load Azahar State'}
+        onHandlePad={(focusGrid, e) => focusGrid.moveFocus(e.type, ADDITIONAL_BUTTON_REFS[2])}
+        onClick={() => {
+          if (!this.state.importingState) this.stateFileInput.current.click();
+        }}
+      />
+    );
 
     return (
       <>
         {mode === ModeEnum.PAUSE ? (
-          <CustomPauseScreen
-            appProps={appProps}
-            closeCallback={closeCallback}
-            exitCallback={exitCallback}
-            isEditor={isEditor}
-            isStandalone={isStandalone}
-            additionalButtonRefs={ADDITIONAL_BUTTON_REFS}
-            additionalButtons={additionalButtons}
-          />
+          <>
+            <CustomPauseScreen
+              appProps={appProps}
+              closeCallback={closeCallback}
+              exitCallback={exitCallback}
+              isEditor={isEditor}
+              isStandalone={isStandalone}
+              additionalButtonRefs={cloudEnabled ? ADDITIONAL_BUTTON_REFS
+                : [ADDITIONAL_BUTTON_REFS[0], ADDITIONAL_BUTTON_REFS[2]]}
+              additionalButtons={additionalButtons}
+            />
+            <input type="file" accept=".cst" hidden ref={this.stateFileInput} onChange={this.importState} />
+            {this.state.stateImportError && (
+              <div className="azahar-state-import-error" role="alert">{this.state.stateImportError}</div>
+            )}
+          </>
         ) : null}
         {mode === ModeEnum.CONTROLS ? (
           <EditorScreen

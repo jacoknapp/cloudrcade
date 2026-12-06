@@ -116,6 +116,7 @@ done
 find "$APP/public/js" -type f -delete
 cp -r "$HERE/app/src/." "$APP/src/"
 cp -r "$HERE/app/public/." "$APP/public/"
+sed -i "s/@AZAHAR_STATE_REVISION@/$AZAHAR/" "$APP/src/emulator/index.js"
 TASK_CORE_REVISION=$(sed -nE "s/^const CORE_REVISION = '([a-zA-Z0-9_-]+)';$/\1/p" "$HERE/app/src/emulator/index.js")
 test -n "$TASK_CORE_REVISION"
 if [ -n "${WEBRCADE_CORE_REVISION:-}" ]; then
