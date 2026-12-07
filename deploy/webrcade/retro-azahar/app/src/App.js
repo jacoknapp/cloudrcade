@@ -5,6 +5,7 @@ import {
 } from '@webrcade/app-common';
 
 import { Emulator } from './emulator';
+import { WasmPlayer } from './emulator/wasm-player';
 import { EmulatorPauseScreen } from './pause';
 
 import './App.scss';
@@ -13,7 +14,7 @@ const STREAMING_THRESHOLD = 512 * 1024 * 1024;
 
 class App extends WebrcadeRetroApp {
   createEmulator(app, isDebug) {
-    return new Emulator(app, isDebug);
+    return window.WrcadCloudConfig?.n3dsWasmUrl ? new WasmPlayer(app, isDebug) : new Emulator(app, isDebug);
   }
 
   isRomProgressBased() {
@@ -43,6 +44,7 @@ class App extends WebrcadeRetroApp {
     try {
       // Persist saves before releasing the runtime and its workers.
       await super.onPreExit();
+      if (this.emulator instanceof WasmPlayer && this.isExitFromPause()) await this.emulator.saveState();
       // Reports are already stored locally before their optional cloud upload.
       // Do not hold exit open indefinitely for a diagnostic upload.
       await Promise.race([
@@ -50,6 +52,7 @@ class App extends WebrcadeRetroApp {
         new Promise((resolve) => setTimeout(resolve, 1000)),
       ]);
     } finally {
+      this.emulator.closeWasmPlayer?.();
       const module = window.Module;
       if (module) {
         // A core that aborted while starting can throw here; the remaining
@@ -90,6 +93,14 @@ class App extends WebrcadeRetroApp {
 
   renderPauseScreen() {
     const { appProps, emulator } = this;
+    if (emulator instanceof WasmPlayer) {
+      return (
+        <div role="dialog" aria-label="Game paused" style={{position:'fixed', inset:0, display:'grid', placeContent:'center', background:'black'}}>
+          <button onClick={() => this.resume()}>Resume</button>
+          <button onClick={() => this.exitFromPause()}>Exit game</button>
+        </div>
+      );
+    }
 
     return (
       <EmulatorPauseScreen

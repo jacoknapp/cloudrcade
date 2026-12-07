@@ -42,6 +42,7 @@ function cloudConfig(): array {
         'wiiUrl' => is_file('/var/www/html/experimental/wii/core-info.json') ? '/experimental/wii/' : '',
         'ps2Url' => is_file('/var/www/html/experimental/ps2/core-info.json') ? '/experimental/ps2/' : '',
         'n3dsKeysUrl' => cloudBool('WEBRCADE_ENABLE_3DS') && n3dsKeysPath() !== '' ? '/cloud-saves/3ds-keys.php' : '',
+        'n3dsWasmUrl' => getenv('WEBRCADE_ENABLE_3DX_WASM') === '1' && is_file('/config/data/3dx-player/web/index.html') ? '/play/3dx/web/index.html' : '',
         'dropbox' => ['enabled' => $dropboxEnabled, 'appKey' => $dropboxKey],
         'enabled' => $enabled, 'autoRedirect' => $enabled && cloudBool('NEXTCLOUD_AUTO_REDIRECT'),
         'server' => $server, 'handoff' => cloudBool('NEXTCLOUD_HANDOFF'), 'accessAllowed' => $allowed,
