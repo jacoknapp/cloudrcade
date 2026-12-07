@@ -3,13 +3,6 @@
 A webЯcade app for the Nintendo 3DS, built locally because the pinned webЯcade image has none.
 It appears in the library as type `3ds` (alias of `retro-azahar`).
 
-An installation can opt into the 3DX WASM player using `WEBRCADE_ENABLE_3DX_WASM=1`
-and a compatible `src/` and `web/` tree under `/config/data/3dx-player/`.
-The normal 3DS library entry supplies the same ROM and save identity. The
-player uses CloudRcade's SaveManager for the existing `sav.zip` slot, including
-local recovery and connected cloud storage. The 3DX runtime is supplied by the
-installation. The CloudRcade image bundles Azahar.
-
 **Streamed 3DS ROMs require a connection to the ROM server during play.** ROMs
 larger than 512 MiB stream on demand; a partially streamed file is not a complete
 offline game. Runtime decryption keys are fetched separately and never cached.
