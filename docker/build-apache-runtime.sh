@@ -3,8 +3,8 @@
 # Keep Debian's paths and operator configuration; install only compiled programs
 # and modules. Future image rebuilds repeat this verified installation.
 set -eux
-version=2.4.72
-sha256=da1f6afbe82a8f4425a0b1990c7faf1f8dc0432e12ed540680c6d9054ec37051
+version=${HTTPD_VERSION:-2.4.72}
+sha256=${HTTPD_SHA256:-da1f6afbe82a8f4425a0b1990c7faf1f8dc0432e12ed540680c6d9054ec37051}
 savedAptMark="$(apt-mark showmanual)"
 apt-get update
 apt-get install -y --no-install-recommends build-essential curl bzip2 \

@@ -1,9 +1,13 @@
 # CloudRcade release: tested webRcade 0.2.3 runtime plus maintained overlays.
 # Source-build reference: docker/Dockerfile.upstream; see docs/architecture.md.
 # Upstream supplies architecture-independent browser assets, never native tools.
+ARG PYTHON_IMAGE=python:3.12-alpine@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4
+ARG PHP_FPM=php:8.3.37-fpm-bookworm
+ARG PHP_APACHE=php:8.3.37-apache-bookworm
+ARG CADDY_IMAGE=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 ARG ASSET_PLATFORM=linux/amd64
 FROM --platform=$ASSET_PLATFORM webrcade/webrcade@sha256:77789de80c2963d58631b57306335638eec8f6425c66b7d6868576f0ea5f7a49 AS upstream
-FROM --platform=$BUILDPLATFORM python:3.12-alpine@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4 AS overlays
+FROM --platform=$BUILDPLATFORM ${PYTHON_IMAGE} AS overlays
 COPY --from=upstream /var/www/html/play /source/play
 WORKDIR /work
 COPY deploy/webrcade/patch-player.py deploy/webrcade/prepare-touch.py deploy/webrcade/patch-clock-core.py deploy/webrcade/patch-psx-stream.py ./
@@ -14,20 +18,23 @@ COPY release/psp/app/ /extra/retro-ppsspp/
 RUN WEBRCADE_SOURCE_ROOT=/source WEBRCADE_PLAYER_OUTPUT=/out-player.js python3 patch-player.py \
  && WEBRCADE_SOURCE_ROOT=/source WEBRCADE_EXTRA_APPS=/extra WEBRCADE_TOUCH_ROOT=/out-pages python3 prepare-touch.py
 
-FROM php:8.3.37-fpm-bookworm AS php-fpm
-FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddy
+FROM ${PHP_FPM} AS php-fpm
+FROM ${CADDY_IMAGE} AS caddy
 
-FROM php:8.3.37-apache-bookworm AS web
+FROM ${PHP_APACHE} AS web
 COPY --from=php-fpm /usr/local/sbin/php-fpm /usr/local/sbin/php-fpm
+ARG MINIFLARE_VERSION=2.12.1
 RUN apt-get update && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends python3 mame-tools nodejs npm openssl \
- && npm install -g miniflare@2.12.1 \
+ && npm install -g "miniflare@$MINIFLARE_VERSION" \
  && a2dismod php mpm_prefork \
  && a2enmod mpm_event headers proxy_http proxy_fcgi setenvif ssl http2 \
  && mkdir -p /usr/local/apache2/conf/ssl \
  && printf '\nEnableMMAP off\nEnableSendfile off\n' >> /etc/apache2/apache2.conf \
  && rm -rf /var/lib/apt/lists/*
 COPY docker/build-apache-runtime.sh /usr/local/bin/build-apache-runtime
+ARG HTTPD_VERSION
+ARG HTTPD_SHA256
 RUN sh /usr/local/bin/build-apache-runtime && rm /usr/local/bin/build-apache-runtime
 COPY --from=php-fpm /usr/local/etc/php-fpm.conf /usr/local/etc/php-fpm.conf
 COPY --from=php-fpm /usr/local/etc/php-fpm.d/ /usr/local/etc/php-fpm.d/

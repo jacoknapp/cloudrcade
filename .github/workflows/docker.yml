@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: 'lts/*'
       - name: Validate source and synthetic regression tests
         run: |
           sudo apt-get update
@@ -154,6 +154,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve shared runtime versions and digests
+        run: bash docker/resolve-runtime.sh >> "$GITHUB_ENV"
       - name: Select image tags
         id: tags
         env:
@@ -175,6 +177,14 @@ jobs:
         with:
           context: .
           target: web
+          build-args: |
+            PHP_APACHE=${{ env.PHP_APACHE }}
+            PHP_FPM=${{ env.PHP_FPM }}
+            CADDY_IMAGE=${{ env.CADDY_IMAGE }}
+            PYTHON_IMAGE=${{ env.PYTHON_IMAGE }}
+            MINIFLARE_VERSION=${{ env.MINIFLARE_VERSION }}
+            HTTPD_VERSION=${{ env.HTTPD_VERSION }}
+            HTTPD_SHA256=${{ env.HTTPD_SHA256 }}
           platforms: linux/amd64
           pull: true
           no-cache: true
@@ -208,6 +218,14 @@ jobs:
         with:
           context: .
           target: web
+          build-args: |
+            PHP_APACHE=${{ env.PHP_APACHE }}
+            PHP_FPM=${{ env.PHP_FPM }}
+            CADDY_IMAGE=${{ env.CADDY_IMAGE }}
+            PYTHON_IMAGE=${{ env.PYTHON_IMAGE }}
+            MINIFLARE_VERSION=${{ env.MINIFLARE_VERSION }}
+            HTTPD_VERSION=${{ env.HTTPD_VERSION }}
+            HTTPD_SHA256=${{ env.HTTPD_SHA256 }}
           platforms: linux/arm64
           pull: true
           no-cache: true
