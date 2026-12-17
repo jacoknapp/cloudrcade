@@ -66,7 +66,7 @@ def qualified_release():
         runs = read_json('gh', 'api', f'repos/{repo}/actions/workflows/docker.yml/runs?status=success&per_page=10')
         for run in runs['workflow_runs']:
             source = run['head_sha']
-            if run['event'] not in ('push', 'workflow_dispatch') or not re.fullmatch(r'[a-f0-9]{40}', source):
+            if run['event'] not in ('push', 'workflow_dispatch', 'schedule') or not re.fullmatch(r'[a-f0-9]{40}', source):
                 continue
             comparison = read_json('gh', 'api', f'repos/{repo}/compare/{source}...{head}')
             if comparison['status'] not in ('ahead', 'identical'):

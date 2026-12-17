@@ -1,5 +1,7 @@
 name: Docker release
 on:
+  schedule:
+    - cron: '31 6 * * 4'
   push:
     branches: [main, beta/psp-core, beta/ps2-core, beta/wii-core]
     tags: ['v*']
@@ -161,19 +163,24 @@ jobs:
           COMMIT: ${{ github.sha }}
         run: |
           image="ghcr.io/${REPOSITORY,,}"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "web=$image:sha-$COMMIT" >> "$GITHUB_OUTPUT"
-          if [ "$REF_NAME" = main ]; then tag=latest; elif [ "$REF_NAME" = beta/wii-core ]; then tag=beta; elif [[ "$REF_NAME" == beta/* ]]; then tag="${REF_NAME//\//-}"; elif [ "$REF_TYPE" = tag ]; then tag="$REF_NAME"; else tag="pr-test"; fi
+          if [ "$REF_TYPE" = branch ] && [ "$REF_NAME" = main ]; then tag=latest; elif [ "$REF_NAME" = beta/wii-core ]; then tag=beta; elif [[ "$REF_NAME" == beta/* ]]; then tag="${REF_NAME//\//-}"; elif [ "$REF_TYPE" = tag ]; then tag="$REF_NAME"; else tag="pr-test"; fi
           echo "web_alias=$image:$tag" >> "$GITHUB_OUTPUT"
           if [[ "$REF_NAME" == beta/* ]]; then platforms=linux/amd64; else platforms=linux/amd64,linux/arm64; fi
           echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
       - name: Build AMD64 app image
+        id: amd64
         uses: docker/build-push-action@v6
         with:
           context: .
           target: web
           platforms: linux/amd64
-          load: true
-          tags: cloudrcade:test
+          pull: true
+          no-cache: true
+          provenance: ${{ github.event_name != 'pull_request' }}
+          sbom: ${{ github.event_name != 'pull_request' }}
+          outputs: ${{ github.event_name == 'pull_request' && 'type=docker,name=cloudrcade:test' || format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', steps.tags.outputs.image) }}
           # Keep platform test caches separate; web is a read-only migration fallback.
           cache-from: |
             type=gha,scope=web-amd64
@@ -185,16 +192,28 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/cloudrcade-smoke"
           "$RUNNER_TEMP/cloudrcade-smoke/bin/python" -m pip install aioquic==1.9.2
       - name: Verify AMD64 app and scheduled feed builder
-        run: '"$RUNNER_TEMP/cloudrcade-smoke/bin/python" scripts/smoke-image.py cloudrcade:test linux/amd64 --gamecube --http3'
+        env:
+          IMAGE: ${{ steps.tags.outputs.image }}
+          DIGEST: ${{ steps.amd64.outputs.digest }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            docker pull --platform linux/amd64 "$IMAGE@$DIGEST"
+            docker tag "$IMAGE@$DIGEST" cloudrcade:test
+          fi
+          "$RUNNER_TEMP/cloudrcade-smoke/bin/python" scripts/smoke-image.py cloudrcade:test linux/amd64 --gamecube --http3
       - name: Build ARM64 app image
+        id: arm64
         if: "!startsWith(github.ref, 'refs/heads/beta/')"
         uses: docker/build-push-action@v6
         with:
           context: .
           target: web
           platforms: linux/arm64
-          load: true
-          tags: cloudrcade:test-arm64
+          pull: true
+          no-cache: true
+          provenance: ${{ github.event_name != 'pull_request' }}
+          sbom: ${{ github.event_name != 'pull_request' }}
+          outputs: ${{ github.event_name == 'pull_request' && 'type=docker,name=cloudrcade:test-arm64' || format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', steps.tags.outputs.image) }}
           # Keep platform test caches separate; web is a read-only migration fallback.
           cache-from: |
             type=gha,scope=web-arm64
@@ -203,27 +222,33 @@ jobs:
           cache-to: type=gha,mode=max,scope=web-arm64
       - name: Verify ARM64 app and scheduled feed builder under QEMU
         if: "!startsWith(github.ref, 'refs/heads/beta/')"
-        run: '"$RUNNER_TEMP/cloudrcade-smoke/bin/python" scripts/smoke-image.py cloudrcade:test-arm64 linux/arm64 --gamecube --http3'
+        env:
+          IMAGE: ${{ steps.tags.outputs.image }}
+          DIGEST: ${{ steps.arm64.outputs.digest }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            docker pull --platform linux/arm64 "$IMAGE@$DIGEST"
+            docker tag "$IMAGE@$DIGEST" cloudrcade:test-arm64
+          fi
+          "$RUNNER_TEMP/cloudrcade-smoke/bin/python" scripts/smoke-image.py cloudrcade:test-arm64 linux/arm64 --gamecube --http3
       - name: Publish verified app images
         if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          target: web
-          platforms: ${{ steps.tags.outputs.platforms }}
-          push: true
-          tags: |
-            ${{ steps.tags.outputs.web }}
-            ${{ steps.tags.outputs.web_alias }}
-          # Keep platform test caches separate; web is a read-only migration fallback.
-          cache-from: |
-            type=gha,scope=web-amd64
-            type=gha,scope=web-arm64
-            type=gha,scope=web-release
-            type=gha,scope=web
-          cache-to: type=gha,mode=max,scope=web-release
-          provenance: true
-          sbom: true
+        env:
+          IMAGE: ${{ steps.tags.outputs.image }}
+          COMMIT_TAG: ${{ steps.tags.outputs.web }}
+          ALIAS: ${{ steps.tags.outputs.web_alias }}
+          AMD64: ${{ steps.amd64.outputs.digest }}
+          ARM64: ${{ steps.arm64.outputs.digest }}
+          PLATFORMS: ${{ steps.tags.outputs.platforms }}
+        run: |
+          set -euo pipefail
+          sources=("$IMAGE@${AMD64:?}")
+          if [[ "$PLATFORMS" == *,* ]]; then sources+=("$IMAGE@${ARM64:?}"); fi
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            current=$(git ls-remote --exit-code origin "$GITHUB_REF" | cut -f1)
+            [[ "$current" == "$GITHUB_SHA" ]] || exit 0
+          fi
+          docker buildx imagetools create -t "$COMMIT_TAG" -t "$ALIAS" "${sources[@]}"
       - name: Cache verified gamecube build
         if: github.event_name != 'pull_request' && steps.cache_gamecube.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
