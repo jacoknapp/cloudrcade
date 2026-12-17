@@ -29,10 +29,12 @@ jobs:
       FORCE_CORE_REBUILD: ${{ inputs.rebuild_cores == true && !startsWith(github.ref, 'refs/heads/beta/') && 'true' || 'false' }}
     permissions:
       actions: read
-      contents: read
+      contents: write
       packages: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       - uses: actions/setup-node@v4
         with:
           node-version: 'lts/*'
@@ -156,6 +158,22 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Resolve shared runtime versions and digests
         run: bash docker/resolve-runtime.sh >> "$GITHUB_ENV"
+      - name: Pin the exact runtime inputs for this build
+        if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta/wii-core' || github.ref == 'refs/heads/beta/ps2-core')
+        run: |
+          set -euo pipefail
+          git diff --exit-code HEAD -- Dockerfile
+          for key in PHP_FPM PHP_APACHE CADDY_IMAGE PYTHON_IMAGE MINIFLARE_VERSION HTTPD_VERSION HTTPD_SHA256; do
+            value=${!key}
+            [[ "$value" =~ ^[a-zA-Z0-9.:@/-]+$ ]]
+            sed -i -E "s|^ARG $key(=.*)?$|ARG $key=$value|" Dockerfile
+            grep -Fxq "ARG $key=$value" Dockerfile
+          done
+          if ! git diff --quiet HEAD -- Dockerfile; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m 'Refresh verified runtime defaults [skip ci]' -- Dockerfile
+            echo "TESTED_REVISION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          fi
       - name: Select image tags
         id: tags
         env:
@@ -266,7 +284,15 @@ jobs:
             current=$(git ls-remote --exit-code origin "$GITHUB_REF" | cut -f1)
             [[ "$current" == "$GITHUB_SHA" ]] || exit 0
           fi
-          docker buildx imagetools create -t "$COMMIT_TAG" -t "$ALIAS" "${sources[@]}"
+          if [[ -n "${TESTED_REVISION:-}" ]]; then
+            [[ "$(git rev-parse "$TESTED_REVISION^")" == "$GITHUB_SHA" ]]
+            git diff --exit-code "$TESTED_REVISION" -- Dockerfile
+            git push origin "$TESTED_REVISION:$GITHUB_REF"
+            COMMIT_TAG="$IMAGE:sha-$TESTED_REVISION"
+          fi
+          tags=(-t "$COMMIT_TAG" -t "$ALIAS")
+          if [[ "$GITHUB_REF" == refs/heads/beta/wii-core ]]; then tags+=(-t "$IMAGE:beta-wii-core"); fi
+          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
       - name: Cache verified gamecube build
         if: github.event_name != 'pull_request' && steps.cache_gamecube.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -315,3 +341,20 @@ jobs:
         with:
           path: release/wii-native
           key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.core_keys.outputs['wii-native'] }}
+
+  refresh-beta:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [beta/ps2-core, beta/wii-core]
+    steps:
+      - name: Run each maintained beta on its own branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ matrix.branch }}
+        run: gh workflow run docker.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
