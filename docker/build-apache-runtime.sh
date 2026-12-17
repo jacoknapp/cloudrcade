@@ -3,15 +3,17 @@
 # Keep Debian's paths and operator configuration; install only compiled programs
 # and modules. Future image rebuilds repeat this verified installation.
 set -eux
-version=2.4.71
-sha256=2bc5da5a33c247341de082717d4ebcb5cb49e8b73a05b7fddf7d5d6dc2f8de62
+version=2.4.72
+sha256=da1f6afbe82a8f4425a0b1990c7faf1f8dc0432e12ed540680c6d9054ec37051
 savedAptMark="$(apt-mark showmanual)"
 apt-get update
 apt-get install -y --no-install-recommends build-essential curl bzip2 \
     libapr1-dev libaprutil1-dev libpcre2-dev libssl-dev libnghttp2-dev \
     libxml2-dev liblua5.3-dev libldap2-dev libbrotli-dev libcurl4-openssl-dev libjansson-dev
 work="$(mktemp -d)"
-curl -fsSL "https://downloads.apache.org/httpd/httpd-$version.tar.bz2" -o "$work/httpd.tar.bz2"
+# Apache moves superseded tarballs to its archive. Verify either source below.
+curl -fsSL --retry 3 "https://downloads.apache.org/httpd/httpd-$version.tar.bz2" -o "$work/httpd.tar.bz2" ||
+    curl -fsSL --retry 3 "https://archive.apache.org/dist/httpd/httpd-$version.tar.bz2" -o "$work/httpd.tar.bz2"
 echo "$sha256 *$work/httpd.tar.bz2" | sha256sum -c -
 tar -xjf "$work/httpd.tar.bz2" -C "$work"
 cd "$work/httpd-$version"

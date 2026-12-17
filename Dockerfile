@@ -14,18 +14,11 @@ COPY release/psp/app/ /extra/retro-ppsspp/
 RUN WEBRCADE_SOURCE_ROOT=/source WEBRCADE_PLAYER_OUTPUT=/out-player.js python3 patch-player.py \
  && WEBRCADE_SOURCE_ROOT=/source WEBRCADE_EXTRA_APPS=/extra WEBRCADE_TOUCH_ROOT=/out-pages python3 prepare-touch.py
 
-FROM php:8.3.35-fpm-bookworm AS php-fpm
+FROM php:8.3.37-fpm-bookworm AS php-fpm
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddy
 
-FROM php:8.3.35-apache-bookworm AS web
-# Official 8.3.36 images are not yet published; build the verified PHP release
-# with the official base configuration, including CLI, Apache module and FPM.
-ENV PHP_VERSION=8.3.36 \
-    PHP_URL=https://www.php.net/distributions/php-8.3.36.tar.xz \
-    PHP_ASC_URL=https://www.php.net/distributions/php-8.3.36.tar.xz.asc \
-    PHP_SHA256=dd54693aa334c5c4d72e9aee96b082c2473750a18a6c1d105789c93a3b1692fd
-COPY docker/build-php-runtime.sh /usr/local/bin/build-php-runtime
-RUN sh /usr/local/bin/build-php-runtime && rm /usr/local/bin/build-php-runtime
+FROM php:8.3.37-apache-bookworm AS web
+COPY --from=php-fpm /usr/local/sbin/php-fpm /usr/local/sbin/php-fpm
 RUN apt-get update && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends python3 mame-tools nodejs npm openssl \
  && npm install -g miniflare@2.12.1 \
