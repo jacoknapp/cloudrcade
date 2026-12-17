@@ -27,13 +27,15 @@ jobs:
       FORCE_CORE_REBUILD: ${{ inputs.rebuild_cores == true && !startsWith(github.ref, 'refs/heads/beta/') && 'true' || 'false' }}
     permissions:
       actions: read
-      contents: read
+      contents: write
       packages: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: 'lts/*'
       - name: Validate source and synthetic regression tests
         run: |
           sudo apt-get update
@@ -152,6 +154,24 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve shared runtime versions and digests
+        run: bash docker/resolve-runtime.sh >> "$GITHUB_ENV"
+      - name: Pin the exact runtime inputs for this build
+        if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta/wii-core' || github.ref == 'refs/heads/beta/ps2-core')
+        run: |
+          set -euo pipefail
+          git diff --exit-code HEAD -- Dockerfile
+          for key in PHP_FPM PHP_APACHE PYTHON_IMAGE MINIFLARE_VERSION HTTPD_VERSION HTTPD_SHA256; do
+            value=${!key}
+            [[ "$value" =~ ^[a-zA-Z0-9.:@/-]+$ ]]
+            sed -i -E "s|^ARG $key(=.*)?$|ARG $key=$value|" Dockerfile
+            grep -Fxq "ARG $key=$value" Dockerfile
+          done
+          if ! git diff --quiet HEAD -- Dockerfile; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m 'Refresh verified runtime defaults [skip ci]' -- Dockerfile
+            echo "TESTED_REVISION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          fi
       - name: Select image tags
         id: tags
         env:
@@ -161,52 +181,110 @@ jobs:
           COMMIT: ${{ github.sha }}
         run: |
           image="ghcr.io/${REPOSITORY,,}"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "web=$image:sha-$COMMIT" >> "$GITHUB_OUTPUT"
-          if [ "$REF_NAME" = main ]; then tag=latest; elif [ "$REF_NAME" = beta/wii-core ]; then tag=beta; elif [[ "$REF_NAME" == beta/* ]]; then tag="${REF_NAME//\//-}"; elif [ "$REF_TYPE" = tag ]; then tag="$REF_NAME"; else tag="pr-test"; fi
+          if [ "$REF_TYPE" = branch ] && [ "$REF_NAME" = main ]; then tag=latest; elif [ "$REF_NAME" = beta/wii-core ]; then tag=beta; elif [[ "$REF_NAME" == beta/* ]]; then tag="${REF_NAME//\//-}"; elif [ "$REF_TYPE" = tag ]; then tag="$REF_NAME"; else tag="pr-test"; fi
           echo "web_alias=$image:$tag" >> "$GITHUB_OUTPUT"
           if [[ "$REF_NAME" == beta/* ]]; then platforms=linux/amd64; else platforms=linux/amd64,linux/arm64; fi
           echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
       - name: Build AMD64 app image
+        id: amd64
         uses: docker/build-push-action@v6
         with:
           context: .
           target: web
+          build-args: |
+            PHP_APACHE=${{ env.PHP_APACHE }}
+            PHP_FPM=${{ env.PHP_FPM }}
+            PYTHON_IMAGE=${{ env.PYTHON_IMAGE }}
+            MINIFLARE_VERSION=${{ env.MINIFLARE_VERSION }}
+            HTTPD_VERSION=${{ env.HTTPD_VERSION }}
+            HTTPD_SHA256=${{ env.HTTPD_SHA256 }}
           platforms: linux/amd64
-          load: true
-          tags: cloudrcade:test
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,mode=max,scope=web
+          pull: true
+          no-cache: true
+          provenance: ${{ github.event_name != 'pull_request' }}
+          sbom: ${{ github.event_name != 'pull_request' }}
+          outputs: ${{ github.event_name == 'pull_request' && 'type=docker,name=cloudrcade:test' || format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', steps.tags.outputs.image) }}
+          # Keep platform test caches separate; web is a read-only migration fallback.
+          cache-from: |
+            type=gha,scope=web-amd64
+            type=gha,scope=web-release
+            type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web-amd64
       - name: Verify AMD64 app and scheduled feed builder
-        run: python3 scripts/smoke-image.py cloudrcade:test linux/amd64 --gamecube
+        env:
+          IMAGE: ${{ steps.tags.outputs.image }}
+          DIGEST: ${{ steps.amd64.outputs.digest }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            docker pull --platform linux/amd64 "$IMAGE@$DIGEST"
+            docker tag "$IMAGE@$DIGEST" cloudrcade:test
+          fi
+          python3 scripts/smoke-image.py cloudrcade:test linux/amd64 --gamecube
       - name: Build ARM64 app image
+        id: arm64
         if: "!startsWith(github.ref, 'refs/heads/beta/')"
         uses: docker/build-push-action@v6
         with:
           context: .
           target: web
+          build-args: |
+            PHP_APACHE=${{ env.PHP_APACHE }}
+            PHP_FPM=${{ env.PHP_FPM }}
+            PYTHON_IMAGE=${{ env.PYTHON_IMAGE }}
+            MINIFLARE_VERSION=${{ env.MINIFLARE_VERSION }}
+            HTTPD_VERSION=${{ env.HTTPD_VERSION }}
+            HTTPD_SHA256=${{ env.HTTPD_SHA256 }}
           platforms: linux/arm64
-          load: true
-          tags: cloudrcade:test-arm64
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,mode=max,scope=web
+          pull: true
+          no-cache: true
+          provenance: ${{ github.event_name != 'pull_request' }}
+          sbom: ${{ github.event_name != 'pull_request' }}
+          outputs: ${{ github.event_name == 'pull_request' && 'type=docker,name=cloudrcade:test-arm64' || format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', steps.tags.outputs.image) }}
+          # Keep platform test caches separate; web is a read-only migration fallback.
+          cache-from: |
+            type=gha,scope=web-arm64
+            type=gha,scope=web-release
+            type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web-arm64
       - name: Verify ARM64 app and scheduled feed builder under QEMU
         if: "!startsWith(github.ref, 'refs/heads/beta/')"
-        run: python3 scripts/smoke-image.py cloudrcade:test-arm64 linux/arm64 --gamecube
+        env:
+          IMAGE: ${{ steps.tags.outputs.image }}
+          DIGEST: ${{ steps.arm64.outputs.digest }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            docker pull --platform linux/arm64 "$IMAGE@$DIGEST"
+            docker tag "$IMAGE@$DIGEST" cloudrcade:test-arm64
+          fi
+          python3 scripts/smoke-image.py cloudrcade:test-arm64 linux/arm64 --gamecube
       - name: Publish verified app images
         if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          target: web
-          platforms: ${{ steps.tags.outputs.platforms }}
-          push: true
-          tags: |
-            ${{ steps.tags.outputs.web }}
-            ${{ steps.tags.outputs.web_alias }}
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,mode=max,scope=web
-          provenance: true
-          sbom: true
+        env:
+          IMAGE: ${{ steps.tags.outputs.image }}
+          COMMIT_TAG: ${{ steps.tags.outputs.web }}
+          ALIAS: ${{ steps.tags.outputs.web_alias }}
+          AMD64: ${{ steps.amd64.outputs.digest }}
+          ARM64: ${{ steps.arm64.outputs.digest }}
+          PLATFORMS: ${{ steps.tags.outputs.platforms }}
+        run: |
+          set -euo pipefail
+          sources=("$IMAGE@${AMD64:?}")
+          if [[ "$PLATFORMS" == *,* ]]; then sources+=("$IMAGE@${ARM64:?}"); fi
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            current=$(git ls-remote --exit-code origin "$GITHUB_REF" | cut -f1)
+            [[ "$current" == "$GITHUB_SHA" ]] || exit 0
+          fi
+          if [[ -n "${TESTED_REVISION:-}" ]]; then
+            [[ "$(git rev-parse "$TESTED_REVISION^")" == "$GITHUB_SHA" ]]
+            git diff --exit-code "$TESTED_REVISION" -- Dockerfile
+            git push origin "$TESTED_REVISION:$GITHUB_REF"
+            COMMIT_TAG="$IMAGE:sha-$TESTED_REVISION"
+          fi
+          tags=(-t "$COMMIT_TAG" -t "$ALIAS")
+          if [[ "$GITHUB_REF" == refs/heads/beta/wii-core ]]; then tags+=(-t "$IMAGE:beta-wii-core"); fi
+          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
       - name: Cache verified gamecube build
         if: github.event_name != 'pull_request' && steps.cache_gamecube.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4

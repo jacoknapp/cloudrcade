@@ -1,9 +1,12 @@
 # CloudRcade release: tested webRcade 0.2.3 runtime plus maintained overlays.
 # Source-build reference: docker/Dockerfile.upstream; see docs/architecture.md.
 # Upstream supplies architecture-independent browser assets, never native tools.
+ARG PYTHON_IMAGE=python:3.12-alpine@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4
+ARG PHP_FPM=php:8.3.37-fpm-bookworm
+ARG PHP_APACHE=php:8.3.37-apache-bookworm
 ARG ASSET_PLATFORM=linux/amd64
 FROM --platform=$ASSET_PLATFORM webrcade/webrcade@sha256:77789de80c2963d58631b57306335638eec8f6425c66b7d6868576f0ea5f7a49 AS upstream
-FROM --platform=$BUILDPLATFORM python:3.12-alpine@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4 AS overlays
+FROM --platform=$BUILDPLATFORM ${PYTHON_IMAGE} AS overlays
 COPY --from=upstream /var/www/html/play /source/play
 WORKDIR /work
 COPY deploy/webrcade/patch-player.py deploy/webrcade/prepare-touch.py deploy/webrcade/patch-clock-core.py deploy/webrcade/patch-psx-stream.py ./
@@ -14,24 +17,23 @@ COPY release/psp/app/ /extra/retro-ppsspp/
 RUN WEBRCADE_SOURCE_ROOT=/source WEBRCADE_PLAYER_OUTPUT=/out-player.js python3 patch-player.py \
  && WEBRCADE_SOURCE_ROOT=/source WEBRCADE_EXTRA_APPS=/extra WEBRCADE_TOUCH_ROOT=/out-pages python3 prepare-touch.py
 
-FROM php:8.3.35-fpm-bookworm AS php-fpm
+FROM ${PHP_FPM} AS php-fpm
 
-FROM php:8.3.35-apache-bookworm AS web
-# Official 8.3.36 images are not yet published; build the verified PHP release
-# with the official base configuration, including CLI, Apache module and FPM.
-ENV PHP_VERSION=8.3.36 \
-    PHP_URL=https://www.php.net/distributions/php-8.3.36.tar.xz \
-    PHP_ASC_URL=https://www.php.net/distributions/php-8.3.36.tar.xz.asc \
-    PHP_SHA256=dd54693aa334c5c4d72e9aee96b082c2473750a18a6c1d105789c93a3b1692fd
-COPY docker/build-php-runtime.sh /usr/local/bin/build-php-runtime
-RUN sh /usr/local/bin/build-php-runtime && rm /usr/local/bin/build-php-runtime
-RUN apt-get update && apt-get install -y --no-install-recommends python3 mame-tools nodejs npm openssl \
- && npm install -g miniflare@2.12.1 \
+FROM ${PHP_APACHE} AS web
+COPY --from=php-fpm /usr/local/sbin/php-fpm /usr/local/sbin/php-fpm
+ARG MINIFLARE_VERSION=2.12.1
+RUN apt-get update && apt-get upgrade -y \
+ && apt-get install -y --no-install-recommends python3 mame-tools nodejs npm openssl \
+ && npm install -g "miniflare@$MINIFLARE_VERSION" \
  && a2dismod php mpm_prefork \
  && a2enmod mpm_event headers proxy_http proxy_fcgi setenvif ssl http2 \
  && mkdir -p /usr/local/apache2/conf/ssl \
  && printf '\nEnableMMAP off\nEnableSendfile off\n' >> /etc/apache2/apache2.conf \
  && rm -rf /var/lib/apt/lists/*
+COPY docker/build-apache-runtime.sh /usr/local/bin/build-apache-runtime
+ARG HTTPD_VERSION
+ARG HTTPD_SHA256
+RUN sh /usr/local/bin/build-apache-runtime && rm /usr/local/bin/build-apache-runtime
 COPY --from=php-fpm /usr/local/etc/php-fpm.conf /usr/local/etc/php-fpm.conf
 COPY --from=php-fpm /usr/local/etc/php-fpm.d/ /usr/local/etc/php-fpm.d/
 COPY deploy/webrcade/php-fpm.conf /usr/local/etc/php-fpm.d/zz-cloudrcade.conf
