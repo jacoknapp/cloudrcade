@@ -33,7 +33,7 @@ class QualifiedRestoreTest(unittest.TestCase):
             workflow=root/'.github/workflows/docker.yml';original=workflow.read_text()
             workflow.write_text(original.replace('Prepare PSP (reuse unchanged builds)','Changed label')+'\n# scheduling change\n')
             self.assertTrue(qualified.unchanged('psp',root,source))
-            workflow.write_text(original.replace("node-version: '22'","node-version: '24'"))
+            workflow.write_text(original.replace("node-version: 'lts/*'","node-version: '24'"))
             self.assertTrue(qualified.unchanged('psp',root,source)) # PSP uses Docker's pinned Node.
             self.assertFalse(qualified.unchanged('ps2',root,source))
             workflow.write_text(original.replace('    env:\n','    env:\n      CXXFLAGS: changed\n',1))

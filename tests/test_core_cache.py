@@ -78,7 +78,7 @@ class CoreCacheTest(unittest.TestCase):
         def changed(text):
             workflow.write_text(text)
             return {core for core, key in self.keys().items() if key != before[core]}
-        self.assertEqual(changed(original.replace("node-version: '22'", "node-version: '24'")), {'gamecube', 'ps2'})
+        self.assertEqual(changed(original.replace("node-version: 'lts/*'", "node-version: '24'")), {'gamecube', 'ps2'})
         self.assertEqual(changed(original.replace('runs-on: ubuntu-24.04', 'runs-on: ubuntu-26.04')), set(cache.COMMANDS))
         self.assertEqual(changed(original.replace('permissions:', '# release scheduling\npermissions:', 1)), set())
         self.assertEqual(changed(original.replace('actions/cache/restore@v4', 'actions/cache/restore@v5')), set())

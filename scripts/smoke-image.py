@@ -98,6 +98,13 @@ with tempfile.TemporaryDirectory(prefix='cloudrcade-smoke-') as temp:
             assert image_info['Os'] + '/' + image_info['Architecture'] == platform, 'Wrong target image platform'
             machine = {'linux/amd64': 'x86_64', 'linux/arm64': 'aarch64'}[platform]
             assert docker('exec', name, 'uname', '-m').strip() == machine, 'Wrong runtime architecture'
+        expected_php = os.environ.get('PHP_EXPECTED', '8.3.37')
+        httpd = os.environ.get('HTTPD_VERSION', '2.4.72')
+        assert docker('exec', name, 'php', '-r', 'echo PHP_VERSION;') == expected_php
+        assert docker('exec', name, 'php-fpm', '--version').splitlines()[0].startswith(f'PHP {expected_php} ')
+        assert f'Apache/{httpd} ' in docker('exec', name, 'apache2', '-v')
+        assert 'mpm_event_module' in docker('exec', name, 'apache2ctl', '-M')
+        assert 'php_module' not in docker('exec', name, 'apache2ctl', '-M')
         port = info['NetworkSettings']['Ports']['443/tcp'][0]['HostPort']
         origin = 'https://127.0.0.1:' + port
 
