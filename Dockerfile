@@ -1,10 +1,10 @@
 # CloudRcade release: tested webRcade 0.2.3 runtime plus maintained overlays.
 # Source-build reference: docker/Dockerfile.upstream; see docs/architecture.md.
 # Upstream supplies architecture-independent browser assets, never native tools.
-ARG PYTHON_IMAGE=python:3.12-alpine@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4
-ARG PHP_FPM=php:8.3.37-fpm-bookworm
-ARG PHP_APACHE=php:8.3.37-apache-bookworm
-ARG CADDY_IMAGE=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+ARG PYTHON_IMAGE=python:3-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
+ARG PHP_FPM=php:fpm@sha256:cc26e15a96c62e9851b836c8f4ebf275092f6c0ae7205b0b768dbb281396b7e7
+ARG PHP_APACHE=php:apache@sha256:2d32fba858407e43fb6693f2c90054dede2f4277c74380910c4482f4091491ac
+ARG CADDY_IMAGE=caddy:alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 ARG ASSET_PLATFORM=linux/amd64
 FROM --platform=$ASSET_PLATFORM webrcade/webrcade@sha256:77789de80c2963d58631b57306335638eec8f6425c66b7d6868576f0ea5f7a49 AS upstream
 FROM --platform=$BUILDPLATFORM ${PYTHON_IMAGE} AS overlays
@@ -23,7 +23,7 @@ FROM ${CADDY_IMAGE} AS caddy
 
 FROM ${PHP_APACHE} AS web
 COPY --from=php-fpm /usr/local/sbin/php-fpm /usr/local/sbin/php-fpm
-ARG MINIFLARE_VERSION=2.12.1
+ARG MINIFLARE_VERSION=2.14.4
 RUN apt-get update && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends python3 mame-tools nodejs npm openssl \
  && npm install -g "miniflare@$MINIFLARE_VERSION" \
@@ -33,8 +33,8 @@ RUN apt-get update && apt-get upgrade -y \
  && printf '\nEnableMMAP off\nEnableSendfile off\n' >> /etc/apache2/apache2.conf \
  && rm -rf /var/lib/apt/lists/*
 COPY docker/build-apache-runtime.sh /usr/local/bin/build-apache-runtime
-ARG HTTPD_VERSION
-ARG HTTPD_SHA256
+ARG HTTPD_VERSION=2.4.72
+ARG HTTPD_SHA256=da1f6afbe82a8f4425a0b1990c7faf1f8dc0432e12ed540680c6d9054ec37051
 RUN sh /usr/local/bin/build-apache-runtime && rm /usr/local/bin/build-apache-runtime
 COPY --from=php-fpm /usr/local/etc/php-fpm.conf /usr/local/etc/php-fpm.conf
 COPY --from=php-fpm /usr/local/etc/php-fpm.d/ /usr/local/etc/php-fpm.d/
