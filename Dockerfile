@@ -3,7 +3,7 @@
 # Upstream supplies architecture-independent browser assets, never native tools.
 ARG PYTHON_IMAGE=python:3-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
 ARG PHP_FPM=php:fpm@sha256:cc26e15a96c62e9851b836c8f4ebf275092f6c0ae7205b0b768dbb281396b7e7
-ARG PHP_APACHE=php:apache@sha256:2d32fba858407e43fb6693f2c90054dede2f4277c74380910c4482f4091491ac
+ARG PHP_APACHE=php:apache@sha256:e3165d36189834070b41574d388dbd831cc5ecfefe0e925e2bcc49dfdf42fca5
 ARG CADDY_IMAGE=caddy:alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 ARG ASSET_PLATFORM=linux/amd64
 FROM --platform=$ASSET_PLATFORM webrcade/webrcade@sha256:77789de80c2963d58631b57306335638eec8f6425c66b7d6868576f0ea5f7a49 AS upstream
